@@ -449,6 +449,7 @@ class TestCompilation:
 
         torch.testing.assert_close(fn(x), pad_nd(x, (1, 1), dims=(0,), mode="reflect"))
 
+    @pytest.mark.skipif(not hasattr(torch.jit, "trace"), reason="torch.jit.trace unavailable")
     def test_jit_trace(self) -> None:
         """Verify compatibility with torch.jit.trace."""
         x = torch.randn(2, 3, 4)
