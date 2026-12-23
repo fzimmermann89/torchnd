@@ -690,7 +690,6 @@ def _pad_constant(
     return torch.nn.functional.pad(x, full_pad, mode="constant", value=value)
 
 
-
 def _pad_non_constant(
     x: Tensor,
     target_dims: list[int],
@@ -751,11 +750,12 @@ def _pad_index(size: int, left: int, right: int, mode: str, device: torch.device
         return (size - 1) - ((size - 1) - index.abs()).abs()
     raise ValueError(f"unknown padding mode: {mode}")
 
+
 def adjoint_pad_nd(
     x: Tensor,
     pad: Sequence[int],
     mode: str = "constant",
-    value: float = 0.0, # noqa: ARG001
+    value: float = 0.0,  # noqa: ARG001
     dims: Sequence[int] | None = None,
     original_sizes: Sequence[int] | None = None,
 ) -> Tensor:
@@ -804,7 +804,6 @@ def adjoint_pad_nd(
             left, right = pad[2 * i], pad[2 * i + 1]
             original_sizes.append(x.shape[d] - left - right)
 
-    # Fast path for constant/zeros mode with non-negative padding: adjoint is simple cropping
     if mode == "constant":
         # adjoint of zero-padding is cropping and vice versa
         return pad_nd(x, [-p for p in pad], dims=target_dims)
