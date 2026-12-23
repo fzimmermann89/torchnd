@@ -449,6 +449,7 @@ class TestCompilation:
 
         torch.testing.assert_close(fn(x), pad_nd(x, (1, 1), dims=(0,), mode="reflect"))
 
+    @pytest.mark.skipif(not hasattr(torch.jit, "trace"), reason="torch.jit.trace unavailable")
     def test_jit_trace(self) -> None:
         """Verify compatibility with torch.jit.trace."""
         x = torch.randn(2, 3, 4)
@@ -538,6 +539,21 @@ class TestAdjointPadNd:
         result = adjoint_pad_nd(padded, pad, mode="reflect", dims=dims)
 
         assert result.shape == (2, 4, 10, 10)
+
+    @pytest.mark.parametrize("context", [torch.no_grad, torch.inference_mode])
+    @pytest.mark.parametrize("mode", ["constant", "reflect", "replicate", "circular"])
+    def test_without_grad_mode(self, mode: str, context: type) -> None:
+        """Adjoint does not rely on autograd, i.e. <Ax, y> == <x, A^H y> also holds if gradients are disabled."""
+        pad = (2, 1, 3, 2)
+        dims = (-2, -1)
+        x = torch.randn(2, 8, 9, dtype=torch.float64)
+
+        with context():
+            padded = pad_nd(x, pad, mode=mode, dims=dims)
+            y = torch.randn_like(padded)
+            adjoint_y = adjoint_pad_nd(y, pad, mode=mode, dims=dims)
+
+        torch.testing.assert_close(torch.vdot(padded.flatten(), y.flatten()), torch.vdot(x.flatten(), adjoint_y.flatten()))
 
 
 class TestLinearInterpolationNd:

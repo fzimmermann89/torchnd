@@ -737,16 +737,30 @@ def _pad_non_constant(
     return result
 
 
+def _pad_index(size: int, left: int, right: int, mode: str, device: torch.device) -> Tensor:
+    """Index of the input element that is copied to each element of the padded output."""
+    index = torch.arange(-left, size + right, device=device)
+    if mode == "circular":
+        # negative padding crops before the wrap-around
+        start, stop = max(-left, 0), size + min(right, 0)
+        return (index - start) % (stop - start) + start
+    if mode == "replicate":
+        return index.clamp(0, size - 1)
+    if mode == "reflect":
+        return (size - 1) - ((size - 1) - index.abs()).abs()
+    raise ValueError(f"unknown padding mode: {mode}")
+
+
 def adjoint_pad_nd(
     x: Tensor,
     pad: Sequence[int],
     mode: str = "constant",
-    value: float = 0.0,
+    value: float = 0.0,  # noqa: ARG001
     dims: Sequence[int] | None = None,
     original_sizes: Sequence[int] | None = None,
 ) -> Tensor:
     """
-    Adjoint of pad_nd via autograd - computes backward of padding as forward op.
+    Adjoint of pad_nd.
 
     Parameters
     ----------
@@ -790,22 +804,13 @@ def adjoint_pad_nd(
             left, right = pad[2 * i], pad[2 * i + 1]
             original_sizes.append(x.shape[d] - left - right)
 
-    # Fast path for constant/zeros mode with non-negative padding: adjoint is simple cropping
-    if mode == "constant" and all(p >= 0 for p in pad):
-        slices: list[slice] = [slice(None)] * ndim
-        for i, d in enumerate(target_dims):
-            left, right = pad[2 * i], pad[2 * i + 1]
-            start = left if left > 0 else None
-            end = -right if right > 0 else None
-            slices[d] = slice(start, end)
-        return x[tuple(slices)]
+    if mode == "constant":
+        # adjoint of zero-padding is cropping and vice versa
+        return pad_nd(x, [-p for p in pad], dims=target_dims)
 
-    # General path: use autograd to compute adjoint
-    unpadded_shape = list(x.shape)
-    for i, d in enumerate(target_dims):
-        unpadded_shape[d] = original_sizes[i]
-
-    dummy = torch.zeros(unpadded_shape, device=x.device, dtype=x.dtype, requires_grad=True)
-    padded = pad_nd(dummy, pad, mode=mode, value=value, dims=dims)
-    (grad,) = torch.autograd.grad(padded, dummy, grad_outputs=x, retain_graph=False, create_graph=x.requires_grad)
-    return grad
+    for i, (dim, size) in enumerate(zip(target_dims, original_sizes, strict=True)):
+        index = _pad_index(size, pad[2 * i], pad[2 * i + 1], mode, x.device)
+        shape = list(x.shape)
+        shape[dim] = size
+        x = x.new_zeros(shape).index_add(dim, index, x)
+    return x
